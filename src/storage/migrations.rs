@@ -49,9 +49,10 @@ static MIGRATIONS_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/migrations");
 /// This ensures migrations are always available, even when the binary is distributed
 /// without the migrations directory.
 ///
-/// In development builds, it uses the source migrations directory directly (faster).
-/// In distributed binaries, it extracts embedded migrations to a temp directory
-/// (wrapped in `spawn_blocking` to avoid blocking the tokio runtime).
+/// Debug builds use the source `migrations/` directory when it is present.
+/// Release builds, including `cargo run --release` from this checkout, extract
+/// the SQL compiled into the binary (wrapped in `spawn_blocking` so the extract
+/// does not block the tokio runtime).
 ///
 /// # Examples
 ///
@@ -75,11 +76,18 @@ static MIGRATIONS_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/migrations");
 /// to inspect causes — no `anyhow::Error` is leaked across the public API.
 pub async fn run_migrations(pool: &Pool<Sqlite>) -> Result<(), MigrationError> {
     let source_migrations = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
-    if source_migrations.exists() {
+    if use_on_disk_migrations(source_migrations.exists()) {
         run_migrations_from_dir(pool, &source_migrations).await
     } else {
         run_migrations_embedded(pool).await
     }
+}
+
+/// Debug runs in this checkout read `migrations/` so a SQL edit applies without a
+/// rebuild. Release runs, including `cargo run --release` here, use the SQL
+/// compiled into the binary, matching an installed copy.
+fn use_on_disk_migrations(checkout_present: bool) -> bool {
+    cfg!(debug_assertions) && checkout_present
 }
 
 /// Writes compile-time embedded migration files into `dest`.
@@ -194,6 +202,16 @@ mod tests {
     /// pattern-match on the variant to branch on the failure mode (the
     /// previous opaque-anyhow shape made this impossible without parsing
     /// error message strings).
+    #[test]
+    fn on_disk_migrations_require_a_debug_build_and_the_checkout() {
+        assert!(!use_on_disk_migrations(false));
+        if cfg!(debug_assertions) {
+            assert!(use_on_disk_migrations(true));
+        } else {
+            assert!(!use_on_disk_migrations(true));
+        }
+    }
+
     #[test]
     fn test_migration_error_typed_variants_are_matchable() {
         // Construct each variant and confirm callers can match on them.

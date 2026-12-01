@@ -32,6 +32,17 @@ impl Default for WhoisCacheStore<SystemClock> {
     }
 }
 
+/// A domain that contains a separator, or is absolute, would escape the cache directory
+/// through [`Path::join`]. Registrable names such as `example.com` stay unchanged.
+fn refuse_path_domain(domain: &str) -> Result<()> {
+    if domain.contains('/') || domain.contains('\\') || Path::new(domain).is_absolute() {
+        anyhow::bail!(
+            "WHOIS cache domain '{domain}' must be a relative name without a path separator"
+        );
+    }
+    Ok(())
+}
+
 impl<C: Clock> WhoisCacheStore<C> {
     pub(crate) fn new(clock: C, max_entries: usize) -> Self {
         Self { clock, max_entries }
@@ -46,6 +57,7 @@ impl<C: Clock> WhoisCacheStore<C> {
         cache_path: &Path,
         domain: &str,
     ) -> Result<Option<WhoisCacheEntry>> {
+        refuse_path_domain(domain)?;
         let cache_file = Self::cache_file(cache_path, domain);
         // Distinguish "file doesn't exist" (cache miss, return Ok(None)) from "I/O
         // error checking existence" (e.g. permission denied on the cache dir).
@@ -117,6 +129,7 @@ impl<C: Clock> WhoisCacheStore<C> {
         domain: &str,
         result: &WhoisResult,
     ) -> Result<()> {
+        refuse_path_domain(domain)?;
         tokio::fs::create_dir_all(cache_path)
             .await
             .context("Failed to create cache directory")?;
@@ -256,6 +269,49 @@ mod tests {
 
         let cache_file = cache_path.join("example_com.json");
         assert!(cache_file.exists(), "Cache file should be created");
+    }
+
+    #[tokio::test]
+    async fn path_like_domain_is_refused_and_creates_no_file() {
+        let temp_dir = TempDir::new().expect("Failed to create temp directory");
+        let cache_path = temp_dir.path();
+        let store = WhoisCacheStore::new(TestClock::new(SystemTime::UNIX_EPOCH), 10);
+        let result = create_test_whois_result();
+
+        let err = store
+            .save(cache_path, "../outside", &result)
+            .await
+            .expect_err("slash domain");
+        assert!(
+            err.to_string().contains("without a path separator"),
+            "{err}"
+        );
+        let err = store
+            .save(cache_path, "/tmp/example.com", &result)
+            .await
+            .expect_err("absolute domain");
+        assert!(
+            err.to_string().contains("without a path separator"),
+            "{err}"
+        );
+        assert!(store
+            .load(cache_path, "../outside")
+            .await
+            .expect_err("slash load")
+            .to_string()
+            .contains("without a path separator"));
+        assert!(
+            store.save(cache_path, "example.com", &result).await.is_ok(),
+            "a registrable name still uses the existing filename"
+        );
+        assert!(cache_path.join("example_com.json").exists());
+        assert_eq!(
+            std::fs::read_dir(cache_path)
+                .expect("cache dir")
+                .filter_map(Result::ok)
+                .count(),
+            1
+        );
     }
 
     #[tokio::test]

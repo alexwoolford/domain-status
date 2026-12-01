@@ -395,17 +395,19 @@ impl WhoisService {
 
     async fn test_whois_server(&self, server: &str) -> bool {
         match timeout(
-            Duration::from_secs(self.config.discovery_timeout_seconds.min(MAX_DISCOVERY_TIMEOUT_SECS)), 
-            TcpStream::connect((server, WHOIS_PORT))
-        ).await {
+            Duration::from_secs(self.config.discovery_timeout_seconds.min(MAX_DISCOVERY_TIMEOUT_SECS)),
+            self.connect_to_public_whois_server(server),
+        )
+        .await
+        {
             Ok(Ok(_)) => {
                 debug!("Successfully connected to whois server: {}", server);
                 true
-            },
+            }
             Ok(Err(e)) => {
                 debug!("Failed to connect to whois server {}: {}", server, e);
                 false
-            },
+            }
             Err(_) => {
                 debug!("Timeout connecting to whois server: {}", server);
                 false
@@ -444,27 +446,34 @@ impl WhoisService {
     }
 
     /// Resolve a referral hostname, keep only public addresses, and connect to those.
+    async fn connect_to_referral_server(&self, server: &str) -> Result<TcpStream, WhoisError> {
+        self.connect_to_public_whois_server(server).await
+    }
+
+    /// Resolve a WHOIS hostname, keep only public addresses, and connect to those.
     ///
     /// Resolving once and connecting by vetted address (never re-resolving by
     /// hostname) closes the DNS-rebinding window and ignores private records
-    /// mixed into an otherwise-public answer.
-    async fn connect_to_referral_server(&self, server: &str) -> Result<TcpStream, WhoisError> {
-        let public_addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((server, WHOIS_PORT))
-            .await?
-            .filter(|addr| !crate::ip::is_private_or_special(&addr.ip()))
-            .collect();
+    /// mixed into an otherwise-public answer. The same rule covers the registry
+    /// we choose and a server named in a WHOIS reply.
+    async fn connect_to_public_whois_server(&self, server: &str) -> Result<TcpStream, WhoisError> {
+        let public_addrs = public_whois_addrs(tokio::net::lookup_host((server, WHOIS_PORT)).await?);
 
         if public_addrs.is_empty() {
-            warn!("Refusing referral to {}: resolves only to private/special addresses", server);
+            warn!(
+                "Refusing WHOIS server {}: resolves only to private/special addresses",
+                server
+            );
             return Err(WhoisError::Internal(format!(
-                "Referral server {} resolves to private address space", server
+                "WHOIS server {server} resolves to private address space"
             )));
         }
 
         let stream = timeout(
             Duration::from_secs(self.config.whois_timeout_seconds),
-            TcpStream::connect(&public_addrs[..])
-        ).await??;
+            TcpStream::connect(&public_addrs[..]),
+        )
+        .await??;
 
         if let Err(e) = stream.set_nodelay(true) {
             debug!("Failed to set TCP_NODELAY: {}", e);
@@ -507,17 +516,7 @@ impl WhoisService {
     }
 
     async fn connect_to_whois_server(&self, server: &str) -> Result<TcpStream, WhoisError> {
-        let stream = timeout(
-            Duration::from_secs(self.config.whois_timeout_seconds),
-            TcpStream::connect((server, WHOIS_PORT))
-        ).await??;
-
-        // Optimize TCP performance
-        if let Err(e) = stream.set_nodelay(true) {
-            debug!("Failed to set TCP_NODELAY: {}", e);
-        }
-
-        Ok(stream)
+        self.connect_to_public_whois_server(server).await
     }
 
     async fn send_query(&self, stream: &mut TcpStream, query: &str) -> Result<(), WhoisError> {
@@ -662,9 +661,27 @@ impl WhoisService {
     }
 }
 
+/// Keep socket addresses that are safe to dial for WHOIS.
+fn public_whois_addrs(
+    addrs: impl Iterator<Item = std::net::SocketAddr>,
+) -> Vec<std::net::SocketAddr> {
+    addrs
+        .filter(|addr| !crate::ip::is_private_or_special(&addr.ip()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_whois_addrs_drop_private_and_keep_public() {
+        let private: std::net::SocketAddr = "10.0.0.1:43".parse().unwrap();
+        let public: std::net::SocketAddr = "8.8.8.8:43".parse().unwrap();
+        let kept = public_whois_addrs([private, public].into_iter());
+        assert_eq!(kept, vec![public]);
+        assert!(public_whois_addrs([private].into_iter()).is_empty());
+    }
 
     #[test]
     fn test_sanitize_referral_plain_hostname() {
