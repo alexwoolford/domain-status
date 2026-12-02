@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-02
+
+### Changed
+- A name with no scheme is tried on HTTPS first, on the written port or 443. HTTP is used only when that attempt never completes (connection refused, timeout, TLS handshake failure, or a peer abort during the handshake). An explicit `http://` stays HTTP. An explicit `https://` does not fall back. When the stored page is HTTPS, the certificate is read from that same host and port.
+- DNS looks up each name exactly as written. Search suffixes and the resolver domain are cleared, so a short name that exists only under a search suffix fails unless the full name is in the input list.
+- WHOIS connections stay on public addresses. A server that resolves only to a private or special address is refused. A domain that contains `/` or `\`, or is an absolute path, is refused so the cache cannot write outside its directory. Cache filenames are unchanged.
+- Release builds, including `cargo run --release` in this checkout, apply the SQL compiled into the binary. Debug builds and `cargo test` still read `migrations/` when that directory is present.
+- The HTTP client ignores system proxies, so a proxy cannot bypass the safe resolver.
+- Fingerprint patterns are compiled once at startup.
+- The closing error summary counts each final connect failure once. Dial failures that happen while resolving redirects are included. Retries are not counted again.
+
+### Fixed
+- Export opens the database before creating the output file, so a missing database does not leave an empty CSV, JSONL, or Parquet file.
+- A database path is not treated as a SQLite URL. Asset downloads do not follow an HTTPS-to-HTTP redirect, and well-known response bodies are size-capped.
+- A satellite insert failure is recorded without dropping the `url_status` row. Scan output files are not created world-readable.
+- `sha2` is 0.11.3 and `pin-project-lite` is 0.2.19. The yanked 0.11.2 and 0.2.17 releases are no longer in the lockfile. Other locked dependencies are updated since 0.2.1.
+
 ## [0.2.1] - 2026-09-20
 
 ### Added
@@ -420,7 +437,8 @@ Initial public release.
 - Security audit with `cargo-audit` in CI pipeline
 - URL validation to prevent SSRF attacks
 
-[Unreleased]: https://github.com/alexwoolford/domain-status/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/alexwoolford/domain-status/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/alexwoolford/domain-status/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/alexwoolford/domain-status/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/alexwoolford/domain-status/compare/v0.1.29...v0.2.0
 [0.1.29]: https://github.com/alexwoolford/domain-status/compare/v0.1.28...v0.1.29
