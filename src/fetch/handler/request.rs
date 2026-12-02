@@ -185,7 +185,12 @@ pub async fn handle_http_request(
             }
         }
         Err(e) => {
-            update_error_stats(&ctx.runtime.error_stats, &e);
+            // Connect failures are counted once on the final URL failure. Counting
+            // them here would add one per retry, and redirect-dial failures never
+            // reach this branch.
+            if !e.is_connect() {
+                update_error_stats(&ctx.runtime.error_stats, &e);
+            }
             log::error!("HTTP request error for {}: {} (status: {:?}, is_timeout: {}, is_connect: {}, is_request: {})",
                 url, e, e.status(), e.is_timeout(), e.is_connect(), e.is_request());
 

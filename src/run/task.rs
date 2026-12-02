@@ -221,6 +221,13 @@ async fn handle_failure(
     );
     log::warn!("Failed to process URL {}: {error}", url.as_ref());
 
+    // A refused connection fails while resolving redirects, before the request
+    // handler records a stat. Retries are already finished, so count this URL once.
+    let error_type = crate::storage::failure::extract_error_type(&error);
+    if error_type == ErrorType::HttpRequestConnectError {
+        ctx.runtime.error_stats.increment_error(error_type);
+    }
+
     let context = crate::storage::failure::extract_failure_context(&error);
 
     record_url_failure(crate::storage::failure::FailureRecordParams {
@@ -563,6 +570,51 @@ mod tests {
 
         assert_eq!(failed_urls.load(Ordering::SeqCst), 1);
         assert_eq!(progress_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            ctx.runtime
+                .error_stats
+                .get_error_count(ErrorType::HttpRequestConnectError),
+            0,
+            "an unrelated failure must not be counted as a connect failure"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_handle_failure_counts_a_connect_failure_once() {
+        let url: Arc<str> = Arc::from("https://example.com/connect");
+        let failed_urls = Arc::new(AtomicUsize::new(0));
+        let skipped_urls = Arc::new(AtomicUsize::new(0));
+        let ctx = minimal_ctx_with_migrations().await;
+        let progress = TaskProgress {
+            successful_urls: &Arc::new(AtomicUsize::new(0)),
+            skipped_urls: &skipped_urls,
+            failed_urls: &failed_urls,
+            total_urls_for_callback: 1,
+            progress_callback: &None,
+        };
+        // Same shape as a dial failure stored after redirect resolution: the
+        // reqwest error has already been rendered into the chain text.
+        let err = anyhow::anyhow!(
+            "error sending request for url (https://example.com/): client error (Connect) \
+             (error chain: error sending request for url (https://example.com/) \
+             -> client error (Connect) -> dns error -> ...)"
+        );
+        handle_failure(&url, err, 3, std::time::Instant::now(), &ctx, &progress).await;
+
+        assert_eq!(
+            ctx.runtime
+                .error_stats
+                .get_error_count(ErrorType::HttpRequestConnectError),
+            1
+        );
+        assert_eq!(ctx.runtime.error_stats.total_errors(), 1);
+        let stored: String =
+            sqlx::query_scalar("SELECT error_type FROM url_failures WHERE attempted_url = ?")
+                .bind(url.as_ref())
+                .fetch_one(ctx.pool.as_ref())
+                .await
+                .expect("connect failure row");
+        assert_eq!(stored, ErrorType::HttpRequestConnectError.as_str());
     }
 
     #[tokio::test]

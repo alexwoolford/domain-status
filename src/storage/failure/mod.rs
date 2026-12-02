@@ -9,6 +9,7 @@ mod record;
 
 // Re-export public API
 pub use context::{attach_failure_context, extract_failure_context, FailureContext};
+pub(crate) use error::extract_error_type;
 #[allow(unused_imports)] // Used in tests
 pub use error::extract_http_status;
 pub use record::{record_url_failure, FailureRecordParams};
