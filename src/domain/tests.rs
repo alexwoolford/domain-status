@@ -3,14 +3,6 @@
 use super::*;
 
 #[test]
-fn test_normalize_domain_lowercases_and_strips_www() {
-    assert_eq!(normalize_domain("WWW.Example.COM"), "example.com");
-    assert_eq!(normalize_domain("  example.com  "), "example.com");
-    assert_eq!(normalize_domain("www.example.co.uk"), "example.co.uk");
-    assert_eq!(normalize_domain("example.com"), "example.com");
-}
-
-#[test]
 fn test_root_domain_basic() {
     assert_eq!(
         root_domain("www.example.com"),

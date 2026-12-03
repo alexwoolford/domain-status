@@ -588,72 +588,6 @@ mod tests {
     }
 
     #[test]
-    fn test_content_type_filtering_logic() {
-        // Test content-type filtering logic directly (unit test for the string matching)
-        // This tests the critical logic: !ct.starts_with("text/html")
-
-        // Valid HTML content types (should pass)
-        let valid_types = vec![
-            "text/html",
-            "text/html; charset=utf-8",
-            "text/html;charset=utf-8",
-            "TEXT/HTML", // Case insensitive after to_lowercase()
-            "text/html; charset=ISO-8859-1",
-        ];
-
-        for ct in valid_types {
-            let ct_lower = ct.to_lowercase();
-            assert!(
-                ct_lower.starts_with("text/html"),
-                "Content type '{}' should be recognized as HTML",
-                ct
-            );
-        }
-
-        // Invalid content types (should be filtered out)
-        let invalid_types = vec![
-            "application/json",
-            "text/plain",
-            "application/xml",
-            "image/png",
-            "text/css",
-            "application/javascript",
-        ];
-
-        for ct in invalid_types {
-            let ct_lower = ct.to_lowercase();
-            assert!(
-                !ct_lower.starts_with("text/html"),
-                "Content type '{}' should NOT be recognized as HTML",
-                ct
-            );
-        }
-    }
-
-    #[test]
-    fn test_body_size_limit_logic() {
-        // Test body size limit checking logic
-        // MAX_RESPONSE_BODY_SIZE is 2MB (2 * 1024 * 1024 = 2,097,152 bytes)
-        const MAX_SIZE: usize = 2 * 1024 * 1024;
-
-        // Test boundary conditions
-        assert_eq!(MAX_SIZE, 2_097_152, "MAX_RESPONSE_BODY_SIZE should be 2MB");
-
-        // Body exactly at limit should pass
-        let body_at_limit = "x".repeat(MAX_SIZE);
-        assert_eq!(body_at_limit.len(), MAX_SIZE);
-        assert!(body_at_limit.len() <= MAX_SIZE);
-
-        // Body one byte over limit should fail
-        let body_over_limit = "x".repeat(MAX_SIZE + 1);
-        assert_eq!(body_over_limit.len(), MAX_SIZE + 1);
-        assert!(body_over_limit.len() > MAX_SIZE);
-
-        // Empty body streams as Complete(vec![]) and is handled by the caller
-        assert_eq!("".len(), 0);
-    }
-
-    #[test]
     fn test_decode_streamed_body_sets_truncated_flag() {
         let complete = StreamedBytes::Complete(b"<html>ok</html>".to_vec());
         let (body, truncated) = decode_streamed_body(complete, Some("text/html"), "example.com");
@@ -941,31 +875,6 @@ mod tests {
             MAX_RESPONSE_BODY_SIZE,
             2 * 1024 * 1024,
             "MAX_RESPONSE_BODY_SIZE should be 2MB"
-        );
-    }
-
-    #[test]
-    fn test_extract_response_data_html_preview_logic() {
-        // Test HTML preview extraction logic for debugging
-        // This is critical - helps with debugging when title tags are missing
-        use crate::config::MAX_HTML_PREVIEW_CHARS;
-
-        // Test preview extraction
-        let short_body = "<html><body>Short</body></html>";
-        let preview_short: String = short_body.chars().take(MAX_HTML_PREVIEW_CHARS).collect();
-        assert_eq!(preview_short, short_body);
-        assert!(preview_short.len() <= MAX_HTML_PREVIEW_CHARS);
-
-        // Test preview truncation for long bodies
-        let long_body = "x".repeat(MAX_HTML_PREVIEW_CHARS * 2);
-        let preview_long: String = long_body.chars().take(MAX_HTML_PREVIEW_CHARS).collect();
-        assert_eq!(preview_long.len(), MAX_HTML_PREVIEW_CHARS);
-        assert!(preview_long.len() < long_body.len());
-
-        // Verify the limit is 500 chars as documented
-        assert_eq!(
-            MAX_HTML_PREVIEW_CHARS, 500,
-            "MAX_HTML_PREVIEW_CHARS should be 500"
         );
     }
 

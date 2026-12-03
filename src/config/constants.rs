@@ -67,12 +67,6 @@ pub(crate) const MAX_FAVICON_SIZE: usize = 50 * 1024;
 /// Favicons are small files; 5s is generous for a single image download
 pub(crate) const FAVICON_FETCH_TIMEOUT_SECS: u64 = 5;
 
-// HTML text extraction limits
-/// Maximum HTML preview length in characters for debugging (500 chars).
-/// Referenced by unit tests that lock preview truncation behavior.
-#[allow(dead_code)] // exercised from `#[cfg(test)]` helpers; kept as shared limit
-pub(crate) const MAX_HTML_PREVIEW_CHARS: usize = 500;
-
 // Error message and header size limits
 /// Maximum error message length in characters (2000 chars)
 /// Prevents database bloat from unbounded error messages

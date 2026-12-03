@@ -1,11 +1,10 @@
 //! Domain extraction and normalization utilities.
 //!
-//! This module provides functions to extract and normalize domain names from URLs
-//! using the Public Suffix List (PSL) to correctly identify registrable domains.
+//! This module provides functions to extract registrable domain names from URLs
+//! using the Public Suffix List (PSL).
 //!
 //! Key functions:
 //! - `extract_domain()` - Extracts the registrable domain from a URL
-//! - `normalize_domain()` - Normalizes domain names (lowercase, removes www)
 //! - `root_domain()` - Registrable domain (eTLD+1) from a bare hostname/FQDN
 //!
 //! ## Strict hostname validation
@@ -61,22 +60,6 @@ pub fn extract_domain(url: &str) -> Result<String> {
     psl::domain_str(host)
         .ok_or_else(|| anyhow::anyhow!("Failed to extract domain from URL: {url}"))
         .map(std::string::ToString::to_string)
-}
-
-/// Normalizes a domain name: ASCII-lowercase and strip a leading `www.`.
-///
-/// Does not apply PSL rules — use [`extract_domain`] or [`root_domain`] for
-/// registrable-domain extraction.
-///
-/// Kept as a shared helper even when no production call site needs it yet;
-/// unit tests cover the documented contract.
-#[allow(dead_code)]
-pub fn normalize_domain(domain: &str) -> String {
-    let lower = domain.trim().to_ascii_lowercase();
-    lower
-        .strip_prefix("www.")
-        .unwrap_or(lower.as_str())
-        .to_string()
 }
 
 /// Returns the PSL registrable domain (eTLD+1) for a given FQDN/hostname.
