@@ -33,7 +33,7 @@ pub(crate) async fn handle_http_request_with_fallback(
             let Some(http_url) = crate::app::url::http_fallback_url(url) else {
                 return Err(error);
             };
-            log::info!("HTTPS attempt did not complete for {url}; trying {http_url}");
+            log::debug!("HTTPS attempt did not complete for {url}; trying {http_url}");
             handle_http_request(ctx, &http_url, start_time).await
         }
         Err(error) => Err(error),

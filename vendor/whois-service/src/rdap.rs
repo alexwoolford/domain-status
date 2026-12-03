@@ -12,7 +12,7 @@ use crate::{
 };
 use serde::Deserialize;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -75,10 +75,22 @@ impl BootstrapState {
     }
 }
 
+/// Outcome of one IANA bootstrap lookup for a TLD.
+enum RdapDiscovery {
+    Found(String),
+    /// The bootstrap loaded and has no server for this TLD.
+    Unsupported,
+    /// The bootstrap could not be loaded. Do not remember the TLD.
+    Unavailable,
+}
+
 pub struct RdapService {
     config: Arc<Config>,
     client: reqwest::Client,
     tld_servers: Arc<tokio::sync::RwLock<HashMap<String, String>>>,
+    /// TLDs the IANA bootstrap has no server for. Remembered so a later domain
+    /// in the same TLD misses without another warning.
+    unsupported_tlds: tokio::sync::RwLock<HashSet<String>>,
     /// IANA bootstrap data with periodic refresh. A Mutex is fine here:
     /// it's only consulted on TLD discovery misses, which the tld_servers
     /// cache makes rare, and holding it across the initial fetch doubles as
@@ -159,6 +171,7 @@ impl RdapService {
             config: config.clone(),
             client,
             tld_servers: Arc::new(tokio::sync::RwLock::new(HashMap::new())),
+            unsupported_tlds: tokio::sync::RwLock::new(HashSet::new()),
             bootstrap: Mutex::new(BootstrapState::default()),
             query_semaphore: Arc::new(Semaphore::new(config.concurrent_whois_queries)),
             discovery_semaphore: Arc::new(Semaphore::new(config.concurrent_whois_queries * 2)),
@@ -267,23 +280,38 @@ impl RdapService {
             }
         }
 
-        // Dynamic discovery using IANA bootstrap service
-        if let Some(server) = self.discover_rdap_server_bootstrap(tld).await {
-            // Cache the discovered server using double-checked locking pattern
-            {
-                let mut servers = self.tld_servers.write().await;
-                // Check again in case another thread just inserted it (avoids duplicate work)
-                if !servers.contains_key(tld) {
-                    servers.insert(tld.to_string(), server.clone());
-                }
-            }
-            return Ok(server);
+        if self.unsupported_tlds.read().await.contains(tld) {
+            return Err(WhoisError::UnsupportedTld(format!("No RDAP server found for TLD: {}", tld)));
         }
 
-        Err(WhoisError::UnsupportedTld(format!("No RDAP server found for TLD: {}", tld)))
+        // Dynamic discovery using IANA bootstrap service.
+        // A failed bootstrap fetch is not a property of this TLD, so it is not remembered.
+        match self.discover_rdap_server_bootstrap(tld).await {
+            RdapDiscovery::Found(server) => {
+                // Cache the discovered server using double-checked locking pattern
+                {
+                    let mut servers = self.tld_servers.write().await;
+                    // Check again in case another thread just inserted it (avoids duplicate work)
+                    if !servers.contains_key(tld) {
+                        servers.insert(tld.to_string(), server.clone());
+                    }
+                }
+                Ok(server)
+            }
+            RdapDiscovery::Unsupported => {
+                let mut missing = self.unsupported_tlds.write().await;
+                if missing.insert(tld.to_string()) {
+                    warn!("Could not discover RDAP server for TLD: {}", tld);
+                }
+                Err(WhoisError::UnsupportedTld(format!("No RDAP server found for TLD: {}", tld)))
+            }
+            RdapDiscovery::Unavailable => {
+                Err(WhoisError::UnsupportedTld(format!("No RDAP server found for TLD: {}", tld)))
+            }
+        }
     }
 
-    async fn discover_rdap_server_bootstrap(&self, tld: &str) -> Option<String> {
+    async fn discover_rdap_server_bootstrap(&self, tld: &str) -> RdapDiscovery {
         debug!("Discovering RDAP server for TLD via bootstrap: {}", tld);
 
         // Use get_or_try_init to safely handle concurrent initialization
@@ -292,7 +320,7 @@ impl RdapService {
             Ok(data) => data,
             Err(e) => {
                 warn!("Failed to fetch RDAP bootstrap data: {}", e);
-                return None;
+                return RdapDiscovery::Unavailable;
             }
         };
         
@@ -319,12 +347,9 @@ impl RdapService {
         match server {
             Some(server) => {
                 info!("Discovered RDAP server via bootstrap for {}: {}", tld, server);
-                Some(server)
+                RdapDiscovery::Found(server)
             }
-            None => {
-                warn!("Could not discover RDAP server for TLD: {}", tld);
-                None
-            }
+            None => RdapDiscovery::Unsupported,
         }
     }
 

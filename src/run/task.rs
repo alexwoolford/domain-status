@@ -219,7 +219,10 @@ async fn handle_failure(
         progress.skipped_urls,
         progress.total_urls_for_callback,
     );
-    log::warn!("Failed to process URL {}: {error}", url.as_ref());
+    log::warn!(
+        "Failed to process URL {} after {retry_count} retries: {error}",
+        url.as_ref()
+    );
 
     // A refused connection fails while resolving redirects, before the request
     // handler records a stat. Retries are already finished, so count this URL once.

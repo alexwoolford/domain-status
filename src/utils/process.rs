@@ -126,21 +126,8 @@ pub async fn process_url(
     let total_attempts = attempt_count.load(std::sync::atomic::Ordering::SeqCst);
     let retry_count = total_attempts.saturating_sub(1);
 
-    let final_result = match result {
-        Ok(outcome) => Ok(outcome),
-        Err(e) => {
-            log::error!(
-                "Failed to process URL {} after {} retries: {}",
-                url.as_ref(),
-                retry_count,
-                e
-            );
-            Err(e)
-        }
-    };
-
     ProcessUrlResult {
-        result: final_result,
+        result,
         retry_count,
     }
 }

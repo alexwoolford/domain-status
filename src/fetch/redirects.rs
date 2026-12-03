@@ -182,9 +182,15 @@ pub async fn resolve_redirect_chain(
                     chain_started_https,
                     allow_loopback,
                 ) {
-                    log::warn!(
-                        "Blocked unsafe redirect from {current} to {new_url_str}: {e}. Stopping redirect chain."
-                    );
+                    if chain_started_https && new_url.scheme() == "http" {
+                        log::info!(
+                            "Blocked HTTPS->HTTP redirect from {current} to {new_url_str}. Stopping redirect chain."
+                        );
+                    } else {
+                        log::warn!(
+                            "Blocked unsafe redirect from {current} to {new_url_str}: {e}. Stopping redirect chain."
+                        );
+                    }
                     // Break here: we've reached an unsafe redirect
                     // last_fetched_url is the final URL we actually fetched
                     break;

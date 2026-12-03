@@ -98,8 +98,8 @@ pub async fn lookup_txt_records(
                 .filter(|record| matches!(&record.data, RData::TXT(_)))
                 .count();
             if total_count > crate::config::MAX_TXT_RECORD_COUNT {
-                log::warn!(
-                    "Domain {domain} has {total_count} TXT records (limit: {}), capping (potential DNS abuse)",
+                log::debug!(
+                    "Domain {domain} has {total_count} TXT records (limit: {}); capping the stored list",
                     crate::config::MAX_TXT_RECORD_COUNT
                 );
             }
