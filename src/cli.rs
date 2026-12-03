@@ -260,12 +260,6 @@ const PROGRESS_BAR_TEMPLATE: &str =
 /// Stdin (and any unknown-length input) has no `len`; a determinate `pos/0` bar is nonsense.
 const PROGRESS_SPINNER_TEMPLATE: &str = "{spinner:.green} [{elapsed_precise}] {wide_msg}";
 
-/// Hide the bar when the terminal is narrower than chrome + a few counter cells.
-const MIN_PROGRESS_COLS: usize = 56;
-
-#[cfg(test)]
-const PROGRESS_BAR_WIDTH: usize = 30;
-
 fn progress_status_message(completed: usize, failed: usize, skipped: usize) -> String {
     format!("o={completed} f={failed} s={skipped}")
 }
@@ -287,40 +281,6 @@ fn progress_wide_message(
             .unwrap_or(0);
         format!("{finished}/{total} ({percent}%) {stats}")
     }
-}
-
-fn stderr_cols() -> usize {
-    std::env::var("COLUMNS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or(80)
-}
-
-/// Visible chrome before `{wide_msg}` (spinner + `[elapsed]` + bar).
-#[cfg(test)]
-fn estimate_progress_chrome_cols(elapsed_precise: &str) -> usize {
-    1 + 1 + 1 + elapsed_precise.len() + 1 + 1 + PROGRESS_BAR_WIDTH + 1
-}
-
-/// Rendered columns at `term_cols`: chrome plus a `wide_msg` that never overflows.
-#[cfg(test)]
-fn estimate_progress_line_cols(
-    elapsed_precise: &str,
-    pos: u64,
-    len: u64,
-    msg: &str,
-    term_cols: Option<usize>,
-) -> usize {
-    let chrome = estimate_progress_chrome_cols(elapsed_precise);
-    let wide = if len == 0 {
-        format!("{pos} {msg}")
-    } else {
-        let percent = pos.saturating_mul(100).checked_div(len).unwrap_or(0);
-        format!("{pos}/{len} ({percent}%) {msg}")
-    };
-    let untruncated = chrome + wide.chars().count();
-    term_cols.map_or(untruncated, |cols| untruncated.min(cols))
 }
 
 fn create_progress_bar() -> Result<Arc<ProgressBar>> {
@@ -378,7 +338,7 @@ fn create_progress_callback(
 
 fn should_show_progress_bar(no_progress: bool) -> bool {
     use std::io::IsTerminal;
-    !no_progress && std::io::stderr().is_terminal() && stderr_cols() >= MIN_PROGRESS_COLS
+    !no_progress && std::io::stderr().is_terminal()
 }
 
 async fn execute_scan_with_reporting(mut config: Config, no_progress: bool) -> Result<i32> {
@@ -700,51 +660,13 @@ mod tests {
     }
 
     #[test]
-    fn progress_line_width_is_stable_and_independent_of_terminal_cols() {
-        let early_elapsed = "00:00:01";
-        let late_elapsed = "7d 21:27:56";
-        let early_msg = progress_status_message(0, 0, 0);
-        let late_msg = progress_status_message(263_688, 139_233, 49);
-        let chrome_early = estimate_progress_chrome_cols(early_elapsed);
-        let chrome_late = estimate_progress_chrome_cols(late_elapsed);
-        let early = estimate_progress_line_cols(early_elapsed, 1, 752_906, &early_msg, Some(80));
-        let late_80 =
-            estimate_progress_line_cols(late_elapsed, 402_970, 752_906, &late_msg, Some(80));
-        let late_40 =
-            estimate_progress_line_cols(late_elapsed, 402_970, 752_906, &late_msg, Some(40));
-        assert!(
-            chrome_early <= MIN_PROGRESS_COLS,
-            "early chrome must stay under the hide-bar threshold (got {chrome_early})"
-        );
-        assert!(
-            chrome_late <= MIN_PROGRESS_COLS,
-            "late chrome must stay under the hide-bar threshold (got {chrome_late})"
-        );
-        assert_eq!(
-            late_80, 80,
-            "wide_msg must cap the rendered line at 80 cols"
-        );
-        assert_eq!(
-            late_40, 40,
-            "wide_msg must cap the rendered line at 40 cols"
-        );
-        assert!(early <= 80);
+    fn progress_templates_parse() {
         ProgressStyle::default_bar()
             .template(PROGRESS_BAR_TEMPLATE)
             .expect("determinate template must parse");
-    }
-
-    #[test]
-    fn unknown_length_progress_template_parses_and_fits_80_cols() {
         ProgressStyle::default_spinner()
             .template(PROGRESS_SPINNER_TEMPLATE)
             .expect("stdin spinner template must parse");
-        let elapsed = "00:01:23";
-        let chrome = 1 + 1 + 1 + elapsed.len() + 1;
-        assert!(
-            chrome <= 80,
-            "unknown-length chrome should fit 80 cols (got {chrome})"
-        );
     }
 
     #[test]

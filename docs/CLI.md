@@ -50,7 +50,7 @@ Prefer **one** job style per deployment (TOML *or* env); use CLI to override. Do
 | `--status-port` | `DOMAIN_STATUS_STATUS_PORT` | `status_port` | off |
 | `--enable-whois` | `DOMAIN_STATUS_ENABLE_WHOIS` | `enable_whois` | **on** (legacy flag; redundant with the default) |
 | `--no-whois` | — | — | Force-disable WHOIS |
-| `--no-progress` | `DOMAIN_STATUS_NO_PROGRESS` | — | Hide the TTY progress bar (log file still records progress). Also hidden automatically on terminals narrower than 56 columns; prefer this flag for multi-day scans in a tiny pane. |
+| `--no-progress` | `DOMAIN_STATUS_NO_PROGRESS` | — | Hide the TTY progress bar (log file still records progress). On a terminal, the bar truncates to the current width. |
 | `--cache-dir` | `DOMAIN_STATUS_CACHE_DIR` | `cache_dir` | platform cache + `domain_status/` |
 | `--scan-external-scripts` | `DOMAIN_STATUS_SCAN_EXTERNAL_SCRIPTS` | `scan_external_scripts` | off |
 | `--fail-on` | `DOMAIN_STATUS_FAIL_ON` | `fail_on` | `never` (`any-failure` \| `pct>`) |
