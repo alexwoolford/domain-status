@@ -62,7 +62,9 @@ pub async fn reverse_dns_lookup(
             Ok(name)
         }
         Err(e) => {
-            log::warn!("Failed to perform reverse DNS lookup for {ip}: {e}");
+            // A missing PTR is an empty result. Formatting the resolver error at warn
+            // built that string for nearly every address.
+            log::debug!("No reverse DNS name for {ip}: {e}");
             Ok(None)
         }
     }

@@ -219,6 +219,7 @@ pub async fn init_scan_resources(
         crate::config::URL_PROCESSING_TIMEOUT.as_secs(),
         config.drain_timeout_secs
     );
+    info!("{}", scan_settings_summary(&config));
 
     let meta = RunMetadata {
         run_id: &run_id,
@@ -293,4 +294,103 @@ pub async fn init_scan_resources(
     };
 
     Ok((resources, url_source, total_lines, progress_callback))
+}
+
+// One startup line of the resolved scan settings. Query strings are dropped so a
+// MaxMind license key in a GeoIP URL is not written to the log.
+fn scan_settings_summary(config: &Config) -> String {
+    let input = if config.file.as_os_str() == "-" {
+        "-".to_string()
+    } else {
+        config.file.display().to_string()
+    };
+    let log_file = config
+        .log_file
+        .as_ref()
+        .map_or_else(|| "none".to_string(), |path| path.display().to_string());
+    let rate = if config.rate_limit_rps == 0 {
+        "0 (caps off)".to_string()
+    } else {
+        config.rate_limit_rps.to_string()
+    };
+    let fail_on = match config.fail_on {
+        crate::config::FailOn::PctGreaterThan => {
+            format!("pct>{}", config.fail_on_pct_threshold)
+        }
+        crate::config::FailOn::AnyFailure => "any-failure".to_string(),
+        crate::config::FailOn::Never => "never".to_string(),
+        _ => "unknown".to_string(),
+    };
+    let status_port = config
+        .status_port
+        .map_or_else(|| "off".to_string(), |port| port.to_string());
+    format!(
+        "Scan settings: input={input} db={} log={log_file} concurrency={} \
+         rate_limit_rps={rate} whois={} external_scripts={} fail_on={fail_on} \
+         status_port={status_port} fingerprints={} geoip={} user_agent={}",
+        config.db_path.display(),
+        config.max_concurrency,
+        on_off(config.enable_whois),
+        on_off(config.scan_external_scripts),
+        setting_source(config.fingerprints.as_deref()),
+        setting_source(config.geoip.as_deref()),
+        config.user_agent,
+    )
+}
+
+fn on_off(enabled: bool) -> &'static str {
+    if enabled {
+        "on"
+    } else {
+        "off"
+    }
+}
+
+/// `default` when unset. Otherwise the path or URL with any query string removed.
+fn setting_source(value: Option<&str>) -> &str {
+    value.map_or("default", |path| {
+        path.split_once('?').map_or(path, |(base, _)| base)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scan_settings_summary;
+    use crate::config::Config;
+    use std::path::PathBuf;
+
+    #[test]
+    fn scan_settings_summary_records_paths_and_strips_geoip_query() {
+        let config = Config {
+            file: PathBuf::from("domains.txt"),
+            db_path: PathBuf::from("scan.db"),
+            log_file: Some(PathBuf::from("scan.log")),
+            max_concurrency: 30,
+            rate_limit_rps: 15,
+            user_agent: "domain-status-test".to_string(),
+            geoip: Some(
+                "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-City&license_key=supersecret&suffix=tar.gz"
+                    .to_string(),
+            ),
+            ..Config::default()
+        };
+
+        let summary = scan_settings_summary(&config);
+
+        assert!(summary.contains("input=domains.txt"), "{summary}");
+        assert!(summary.contains("db=scan.db"), "{summary}");
+        assert!(summary.contains("log=scan.log"), "{summary}");
+        assert!(summary.contains("concurrency=30"), "{summary}");
+        assert!(summary.contains("rate_limit_rps=15"), "{summary}");
+        assert!(
+            summary.contains("geoip=https://download.maxmind.com/app/geoip_download"),
+            "{summary}"
+        );
+        assert!(
+            summary.contains("user_agent=domain-status-test"),
+            "{summary}"
+        );
+        assert!(!summary.contains("supersecret"), "{summary}");
+        assert!(!summary.contains("license_key="), "{summary}");
+    }
 }
