@@ -1,6 +1,5 @@
 //! Graceful shutdown handling.
 
-use std::sync::Arc;
 use tokio::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -24,56 +23,20 @@ pub async fn shutdown_gracefully(
     // Signal logging task to stop
     cancel.cancel();
 
-    // Try to await the logging task gracefully, but abort if it takes too long
-    if let Some(logging_task) = logging_task {
-        // Use tokio::sync::Mutex for async compatibility (avoids blocking the runtime)
-        // Wrap the task in a mutex so we can extract it atomically in select! branches
-        let task_handle = Arc::new(tokio::sync::Mutex::new(Some(logging_task)));
-
-        // Wait up to SHUTDOWN_TIMEOUT_SECS for graceful shutdown
-        let timeout_future = tokio::time::sleep(Duration::from_secs(SHUTDOWN_TIMEOUT_SECS));
-        tokio::pin!(timeout_future);
-
+    // `&mut task` keeps the handle so the timeout branch can still abort it.
+    if let Some(mut task) = logging_task {
         tokio::select! {
-            result = async {
-                // Extract task from mutex before awaiting (drop guard first)
-                let task = {
-                    let mut handle_guard = task_handle.lock().await;
-                    handle_guard.take()
-                };
-                if let Some(task) = task {
-                    task.await
-                } else {
-                    Ok(())
-                }
-            } => {
-                // Task completed - handle result
-                match result {
-                    Ok(()) => {
-                        // Task completed successfully
-                    }
-                    Err(e) => {
-                        // Task panicked or was cancelled - log but continue
-                        log::debug!("Logging task completed with error: {e:?}");
-                    }
+            result = &mut task => {
+                if let Err(e) = result {
+                    log::debug!("Logging task completed with error: {e:?}");
                 }
             }
-            () = timeout_future.as_mut() => {
-                // Timeout - abort the task forcefully
+            () = tokio::time::sleep(Duration::from_secs(SHUTDOWN_TIMEOUT_SECS)) => {
                 log::debug!(
                     "Logging task did not complete within {SHUTDOWN_TIMEOUT_SECS} seconds, aborting"
                 );
-                // Extract task from mutex before aborting (drop guard first)
-                // Note: tokio::select! ensures only one branch executes, so this is safe
-                let task = {
-                    let mut handle_guard = task_handle.lock().await;
-                    handle_guard.take()
-                };
-                if let Some(task) = task {
-                    task.abort();
-                    // Try to await the aborted task to clean up
-                    let _ = task.await;
-                }
+                task.abort();
+                let _ = task.await;
             }
         }
     }

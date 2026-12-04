@@ -90,15 +90,13 @@ fn test_extract_security_headers_partial_headers() {
 
 #[test]
 fn test_extract_security_headers_case_sensitive() {
-    // HTTP header names are case-insensitive, but our code uses exact matches
-    // This documents the current behavior: case-sensitive matching
+    // HeaderMap folds names, so the second insert replaces the first.
+    // The stored key is the configured name, not the wire casing.
     let mut headers = create_header_map();
-    add_header(&mut headers, "x-frame-options", "DENY"); // lowercase
-    add_header(&mut headers, "X-Frame-Options", "SAMEORIGIN"); // mixed case
+    add_header(&mut headers, "x-frame-options", "DENY");
+    add_header(&mut headers, "X-Frame-Options", "SAMEORIGIN");
 
     let result = extract_security_headers(&headers);
-    // Current implementation only matches exact case "X-Frame-Options"
-    // So lowercase "x-frame-options" won't match
     assert_eq!(
         result.get("X-Frame-Options"),
         Some(&"SAMEORIGIN".to_string())
