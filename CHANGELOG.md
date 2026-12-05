@@ -8,7 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The minimum supported Rust version is 1.94.
 - The scan progress bar is shown on any terminal. It no longer hides below 56 columns. Counters still truncate to the terminal width.
+- A WHOIS or RDAP rate limit pauses further lookups for that public suffix for 60 seconds. The pause is kept in memory, and one warning is logged for it.
 
 ## [0.2.2] - 2026-12-02
 

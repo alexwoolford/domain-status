@@ -164,7 +164,7 @@ impl<C: Clock> WhoisCacheStore<C> {
         let first_time_over = over_limit && count.saturating_sub(self.max_entries) <= 1;
         let interval_hit = over_limit
             && count > self.max_entries
-            && (count - self.max_entries - 1) % ENFORCE_INTERVAL_WHEN_OVER_LIMIT == 0;
+            && (count - self.max_entries - 1).is_multiple_of(ENFORCE_INTERVAL_WHEN_OVER_LIMIT);
         let should_enforce = count == 1 || first_time_over || interval_hit;
         if should_enforce {
             self.enforce_cache_limit(cache_path).await?;

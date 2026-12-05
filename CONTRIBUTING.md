@@ -23,7 +23,7 @@ For the full environment bootstrap, helper CLI list, cache/network behavior, and
 
 ## Required Tooling
 
-- Rust `1.86+`
+- Rust `1.94+`
 - `just`
 
 ## Commonly Expected Optional Tooling

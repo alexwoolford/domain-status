@@ -5,11 +5,19 @@ mod parse;
 mod types;
 
 use anyhow::Result;
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
-use whois_service::{LookupStatus, WhoisClient};
+use whois_service::{extract_tld, LookupStatus, WhoisClient};
+
+/// How long a public suffix stays paused after one rate-limited response.
+const TLD_PAUSE_SECS: u64 = 60;
+
+/// Process-wide pause deadlines, keyed by public suffix. Memory only.
+static TLD_PAUSES: LazyLock<Mutex<HashMap<String, Instant>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub use types::WhoisResult;
 
@@ -35,12 +43,54 @@ fn whois_result_is_usable(result: &WhoisResult) -> bool {
             .is_some_and(|s| !s.trim().is_empty())
 }
 
+fn tld_pauses() -> MutexGuard<'static, HashMap<String, Instant>> {
+    TLD_PAUSES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `true` when this domain's public suffix is still inside a rate-limit pause.
+fn tld_lookup_is_paused(domain: &str) -> bool {
+    let Ok(tld) = extract_tld(domain) else {
+        return false;
+    };
+    let mut pauses = tld_pauses();
+    match pauses.get(&tld).copied() {
+        Some(ends) if ends > Instant::now() => true,
+        Some(_) => {
+            pauses.remove(&tld);
+            false
+        }
+        None => false,
+    }
+}
+
+/// Remember a rate limit for the domain's public suffix and warn once per pause.
+fn note_rate_limit(domain: &str) {
+    let Ok(tld) = extract_tld(domain) else {
+        log::warn!("WHOIS rate-limited for {domain}; not caching");
+        return;
+    };
+    let ends = Instant::now() + Duration::from_secs(TLD_PAUSE_SECS);
+    let fresh = {
+        let mut pauses = tld_pauses();
+        let already_paused = pauses
+            .get(&tld)
+            .is_some_and(|existing| *existing > Instant::now());
+        pauses.insert(tld.clone(), ends);
+        !already_paused
+    };
+    if fresh {
+        log::warn!("WHOIS rate-limited for {tld}; pausing lookups for {TLD_PAUSE_SECS}s");
+    }
+}
+
 /// Vendor `LookupStatus` is the cache gate: rate-limit banners must not look like a 7-day hit.
 fn lookup_status_is_cacheable(status: LookupStatus, domain: &str) -> bool {
     match status {
         LookupStatus::Found => true,
         LookupStatus::RateLimited => {
-            log::warn!("WHOIS rate-limited for {domain}; not caching");
+            note_rate_limit(domain);
             false
         }
         LookupStatus::NotFound => {
@@ -134,6 +184,11 @@ where
             return Ok(Some(result));
         }
         log::warn!("Ignoring empty cached WHOIS for {domain}");
+    }
+
+    if tld_lookup_is_paused(domain) {
+        log::debug!("WHOIS lookup skipped for {domain}; public suffix is paused");
+        return Ok(None);
     }
 
     log::debug!("Starting WHOIS lookup for domain: {domain}");
@@ -356,40 +411,42 @@ mod tests {
         }
     }
 
+    async fn rate_limited_lookup(
+        domain: &str,
+        cache_dir: &Path,
+        calls: &Arc<AtomicUsize>,
+    ) -> Option<WhoisResult> {
+        let calls = Arc::clone(calls);
+        lookup_whois_with_lookup(domain, Some(cache_dir), move |_| {
+            let calls = Arc::clone(&calls);
+            async move {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(rate_limited_response())
+            }
+        })
+        .await
+        .expect("lookup wrapper should not fail")
+    }
+
     #[tokio::test]
-    async fn test_lookup_whois_does_not_cache_rate_limited() {
+    async fn test_lookup_whois_pauses_rate_limited_tld_without_caching() {
         let temp_dir = TempDir::new().expect("temp dir");
         let calls = Arc::new(AtomicUsize::new(0));
 
-        let first = lookup_whois_with_lookup("throttled.example", Some(temp_dir.path()), {
-            let calls = Arc::clone(&calls);
-            move |_| {
-                let calls = Arc::clone(&calls);
-                async move {
-                    calls.fetch_add(1, Ordering::SeqCst);
-                    Ok(rate_limited_response())
-                }
-            }
-        })
-        .await
-        .expect("lookup wrapper should not fail");
+        let first = rate_limited_lookup("example.org", temp_dir.path(), &calls).await;
         assert!(first.is_none());
 
-        let second = lookup_whois_with_lookup("throttled.example", Some(temp_dir.path()), {
-            let calls = Arc::clone(&calls);
-            move |_| {
-                let calls = Arc::clone(&calls);
-                async move {
-                    calls.fetch_add(1, Ordering::SeqCst);
-                    Ok(rate_limited_response())
-                }
-            }
-        })
-        .await
-        .expect("rate-limited result must not be disk-cached");
+        let same_suffix = rate_limited_lookup("other.example.org", temp_dir.path(), &calls).await;
+        assert!(same_suffix.is_none());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-        assert!(second.is_none());
+        let other_suffix = rate_limited_lookup("example.net", temp_dir.path(), &calls).await;
+        assert!(other_suffix.is_none());
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        assert!(!temp_dir.path().join("example_org.json").exists());
+        assert!(!temp_dir.path().join("other_example_org.json").exists());
+        assert!(!temp_dir.path().join("example_net.json").exists());
     }
 
     #[tokio::test]
