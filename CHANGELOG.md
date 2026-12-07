@@ -7,10 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-07
+
 ### Changed
 - The minimum supported Rust version is 1.94.
 - The scan progress bar is shown on any terminal. It no longer hides below 56 columns. Counters still truncate to the terminal width.
 - A WHOIS or RDAP rate limit pauses further lookups for that public suffix for 60 seconds. The pause is kept in memory, and one warning is logged for it.
+- A failed URL is one warning after its retries. Startup logs the resolved settings. A missing PTR, a scheme fallback, and a capped TXT record stay at debug.
+- A public suffix with no RDAP server in the IANA bootstrap is remembered for the process and warned once. A failed bootstrap download is not remembered.
 
 ## [0.2.2] - 2026-12-02
 
@@ -442,7 +446,8 @@ Initial public release.
 - Security audit with `cargo-audit` in CI pipeline
 - URL validation to prevent SSRF attacks
 
-[Unreleased]: https://github.com/alexwoolford/domain-status/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/alexwoolford/domain-status/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/alexwoolford/domain-status/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/alexwoolford/domain-status/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/alexwoolford/domain-status/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/alexwoolford/domain-status/compare/v0.1.29...v0.2.0

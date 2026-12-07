@@ -1244,7 +1244,7 @@ dependencies = [
 
 [[package]]
 name = "domain-status"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "domain-status-cli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "clap",
  "clap-verbosity-flag",
