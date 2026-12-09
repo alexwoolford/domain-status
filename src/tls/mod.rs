@@ -73,7 +73,11 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAllVerifier {
                     .supported_schemes()
             })
             .unwrap_or_else(|| {
-                rustls::crypto::ring::default_provider()
+                // Same ring provider as `init_crypto_provider`. The warning is the
+                // missing post-quantum algorithms, not a removal.
+                #[allow(deprecated)]
+                let provider = rustls::crypto::ring::default_provider();
+                provider
                     .signature_verification_algorithms
                     .supported_schemes()
             })

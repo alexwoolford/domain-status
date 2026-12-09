@@ -17,7 +17,7 @@ mod resolver;
 
 use std::sync::Arc;
 
-use rustls::crypto::{ring::default_provider, CryptoProvider};
+use rustls::crypto::CryptoProvider;
 use tokio::sync::Semaphore;
 
 // Re-export public API
@@ -53,6 +53,10 @@ pub fn init_semaphore(count: usize) -> Arc<Semaphore> {
 /// any TLS connections are established. Uses the default provider which supports
 /// all standard TLS features.
 pub fn init_crypto_provider() {
-    // The return value is ignored because reinstalling the provider is harmless
-    let _ = CryptoProvider::install_default(default_provider());
+    // ring has no post-quantum algorithms. It stays the process provider because
+    // reqwest's rustls-tls feature builds with it. The warning is that gap, not a removal.
+    // Reinstalling the provider is harmless, so the return value is ignored.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let _ = CryptoProvider::install_default(provider);
 }

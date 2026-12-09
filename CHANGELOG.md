@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `serde_json` is 1.0.157. The yanked `serde` 1.0.229 release is no longer in the lockfile.
+
 ## [0.2.3] - 2026-12-07
 
 ### Changed
